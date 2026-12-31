@@ -1,0 +1,14 @@
+{
+  "name": "outpost-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "據點佔領戰況板：即時同步的多據點佔領計分頁面",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/*.test.mjs",
+    "check-secrets": "./scripts/check-secrets.sh",
+    "install-hooks": "./scripts/install-hooks.sh",
+    "build": "node scripts/generate-config.mjs"
+  }
+}
