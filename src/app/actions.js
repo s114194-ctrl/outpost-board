@@ -22,10 +22,6 @@ const teamName = (t) => (t === "r" ? state.names.r : t === "b" ? state.names.b :
 const pointNo = (pid) => POINTS.findIndex((p) => p.id === pid) + 1;
 const now = () => Date.now();
 
-/**
- * 所有寫入都集中在這裡。每個動作回傳 Promise；失敗時丟出錯誤，
- * 由 run() 統一顯示「沒有權限」之類的訊息。
- */
 export function createActions(store, { setStatus, refresh }) {
   const uid = () => state.auth.uid || "unknown";
   const tried = new Set();
@@ -38,7 +34,7 @@ export function createActions(store, { setStatus, refresh }) {
       if (okMsg) setStatus(okMsg);
     } catch (e) {
       const denied = e && (e.code === "permission-denied" || /permission/i.test(e.message || ""));
-      setStatus(denied ? deniedMsg || "沒有權限執行這個操作。請確認登入的身分。" : "操作失敗，請再試一次。");
+      setStatus(denied ? deniedMsg || "沒有權限執行這個操作，請確認登入身分。" : "操作失敗，請再試一次。");
       console.error(e);
     }
   }
@@ -79,8 +75,6 @@ export function createActions(store, { setStatus, refresh }) {
         ]);
       }),
 
-    // 開啟防護罩只寫防護罩欄位，不帶 owner：用 merge 寫入，原本的佔領隊伍原封不動。
-    // 資料庫規則也會檢查（開啟防護罩的同時 owner 不可改變）。
     startShield: (pid) =>
       run(() => {
         if (!state.points[pid]?.owner) return setStatus("要先有隊伍佔領這個據點，才能啟動防護罩。");
@@ -90,7 +84,6 @@ export function createActions(store, { setStatus, refresh }) {
         ]).then(() => setStatus("防護罩已啟動"));
       }),
 
-    // 1) 取消防護罩：只清掉防護罩欄位，佔領隊伍不變
     cancelShield: (pid) =>
       run(() => {
         const d = state.points[pid];
@@ -166,14 +159,9 @@ export function createActions(store, { setStatus, refresh }) {
         return store.batch(ops);
       }),
 
-    // 同一張卡可以重複掛：再掛一次就是重新開始倒數
     applyDebuff: (sid, cardId) => run(() => store.batch([debuffOp(sid, cardId)])),
-
     clearDebuff: (sid, cardId) => run(() => store.remove("debuffs", `${sid}_${cardId}`)),
 
-    // ───────── 小隊卡牌：持有數量與使用紀錄 ─────────
-    // 持有：inventory/{小隊}_{卡牌} = { squadId, card, count, t }，同一張卡存的是數量，不會互相覆蓋。
-    // 使用：每次使用新增一筆 cardUses/{亂數 id}，同一張卡用幾次就有幾筆，並自動把持有數量減 1。
     adjustCard: (sid, cardId, delta) =>
       run(() => {
         const cur = Number(state.inventory[invId(sid, cardId)]?.count) || 0;
@@ -182,7 +170,6 @@ export function createActions(store, { setStatus, refresh }) {
         return store.set("inventory", invId(sid, cardId), { squadId: sid, card: cardId, count: increment(delta), t: now() }, { merge: true });
       }),
 
-    /** 記錄某隊使用一張卡；target 有填就同時幫對方掛上這張卡的 Debuff。 */
     useCard: (sid, cardId, target = "") =>
       run(() => {
         const card = cardById(cardId);
@@ -207,7 +194,6 @@ export function createActions(store, { setStatus, refresh }) {
           : store.set("secretCards", sid, { kind: "attacker", t: now() }, false)
       ),
 
-    /** 小隊輔回報某一關的成績；同一關再回報會覆蓋。 */
     reportScore: (sid, stageId, value) =>
       run(() => {
         const v = String(value ?? "").trim().slice(0, 30);
@@ -276,6 +262,11 @@ export function createActions(store, { setStatus, refresh }) {
         if (broadcastText) ops.push(set("game", "broadcast", { text: broadcastText.slice(0, 200), t: now() }, false));
         await store.batch(ops);
       }),
+    clearFlag: (fid) =>
+      run(async () => {
+        await store.remove("flags", fid);
+        tried.delete(fid);
+      }, "已重置事件狀態"),
     saveStage: (id, patch) =>
       run(() => {
         const base = stageList(state.stages).find((s) => s.id === id);
@@ -285,7 +276,6 @@ export function createActions(store, { setStatus, refresh }) {
       }, "已儲存"),
     renameTeam: (team, name) => run(() => store.set("config", "names", { [team]: name.slice(0, 12) }, { merge: true })),
 
-    /** 第一次使用：把預設資料寫進資料庫。只補不存在的，不覆蓋已有資料。 */
     seed: () =>
       run(async () => {
         const ops = [];
@@ -311,7 +301,6 @@ export function createActions(store, { setStatus, refresh }) {
       }),
 
     // ───────── 彈幕 ─────────
-    /** 所有登入的帳號都能發。前端先擋空白、超過 40 字與 3 秒內連發；規則在伺服器端再擋一次。 */
     sendDanmaku: async (raw) => {
       if (!state.auth.signedIn) {
         setStatus("請先登入再發彈幕。");
@@ -349,11 +338,7 @@ export function createActions(store, { setStatus, refresh }) {
         for (const part of chunk(ids, 400)) await store.batch(part.map((id) => del("danmaku", id)));
       }, "彈幕已清除"),
 
-    // ───────── 整個遊戲重置（只有總召）─────────
-    /**
-     * 恢復到遊戲剛開始的樣子。保留：帳號身分、關卡名稱與地點、隊名、背包上限、倒數時長、一萬伏特目標。
-     * 先寫入初始值，再分批刪除紀錄（Firestore 一個批次最多 500 筆）；中途失敗可以再按一次。
-     */
+    // ───────── 整個遊戲重置 ─────────
     resetGame: () =>
       run(async () => {
         if (state.auth.role !== "admin") return setStatus("只有總召可以重置整個遊戲。");
@@ -368,11 +353,11 @@ export function createActions(store, { setStatus, refresh }) {
         });
         await store.batch(writes);
         for (const part of chunk(deletes, 400)) await store.batch(part);
-        tried.clear(); // 重置後，經濟大蕭條與知識大考驗可以再觸發
+        tried.clear();
         setStatus("遊戲已重置，所有紀錄都清空了。");
       }, "", "只有總召可以重置整個遊戲。"),
 
-    // ───────── 自動觸發（工作人員的頁面偵測到條件就建立一次性旗標）─────────
+    // ───────── 自動觸發 ─────────
     autoTriggers() {
       if (!["admin", "shop", "gate"].includes(state.auth.role)) return;
       const L = state.loaded;

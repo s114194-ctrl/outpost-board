@@ -1,12 +1,9 @@
 rules_version = '2';
-// 據點佔領戰況板 v2：四種身分（admin / shop / gate / squad）。
-// 尚未在 Firebase Emulator 測試過，上線前請照 docs/FIRESTORE-DESIGN.md 最後的檢查清單逐項驗證。
+// 據點佔領戰況板 v2：四種身分（admin / shop / gate / squad）
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ───────── 身分 ─────────
-    // 身分存在 users/{uid}：{ role: 'admin'|'shop'|'gate'|'squad', squadId?: 's1'~'s6' }
-    // 只有 admin 能改（第一位 admin 要到 Firebase 控制台手動建立）。
     function signedIn() { return request.auth != null; }
     function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function hasRole(r) { return signedIn() && exists(userPath()) && get(userPath()).data.role == r; }
@@ -17,7 +14,6 @@ service cloud.firestore {
     function isSquadOf(sid) { return hasRole('squad') && get(userPath()).data.squadId == sid; }
 
     // ───────── 封盤 ─────────
-    // game/mode.sealed == true 時，一般人讀不到據點與戰況 Log，只有工作人員讀得到。
     function modePath() { return /databases/$(database)/documents/game/mode; }
     function sealed() { return exists(modePath()) && get(modePath()).data.sealed == true; }
 
@@ -34,8 +30,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ stages：關卡名稱與地點備註（公開、admin 可編輯）═════════
-    // 文件 id：s01 ~ s10。kind='point' 的 pointId 對應據點，kind='money' 為賺錢關卡。
+    // ═════════ stages ═════════
     match /stages/{sid} {
       allow read: if true;
       allow write: if isAdmin()
@@ -46,8 +41,7 @@ service cloud.firestore {
         && request.resource.data.note is string && request.resource.data.note.size() <= 60;
     }
 
-    // ═════════ points：據點真實狀態（封盤時只有工作人員讀得到）═════════
-    // 防護罩與冷卻只存「開始時間（必須是伺服器時間）」和「固定時長」，結束時間由前端與規則自行相加。
+    // ═════════ points ═════════
     match /points/{pid} {
       allow read: if isStaff() || !sealed();
 
@@ -63,10 +57,6 @@ service cloud.firestore {
           && d.owner in ['', 'r', 'b']
           && (best == null || (best is int && best >= 0 && best <= 3600000));
       }
-      // 防護罩只有三種合法寫法：
-      //  1. 不變
-      //  2. 開啟：開始時間 = 伺服器時間、時長 = 20 分鐘，而且佔領隊伍必須維持原樣（不可借開防護罩改 owner）
-      //  3. 取消／清除：兩個欄位都設為 null（管理員與關主都可以取消）
       function shieldOk() {
         let d = request.resource.data;
         let a = d.get('shieldStartedAt', null);
@@ -79,7 +69,6 @@ service cloud.firestore {
       function ownerLocked() {
         return shieldActive() && request.resource.data.owner != resource.data.owner;
       }
-      // 八方來踩失敗冷卻：不變、清除、或「開始時間 = 伺服器時間且時長 = 5 分鐘」
       function cooldownOk() {
         let d = request.resource.data;
         let a = d.get('cdStartedAt', null);
@@ -94,8 +83,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ squads：小隊所在關卡（不公開）═════════
-    // 小隊只能讀、寫自己那一筆（回報自己在哪一關）；看不到其他小隊。工作人員全部可讀。
+    // ═════════ squads ═════════
     match /squads/{sid} {
       function stageFieldsOk() {
         return isInt(request.resource.data.stage, 0, 20);
@@ -110,9 +98,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ scores：各關成績回報（小隊輔回報，工作人員查看）═════════
-    // 每隊一份文件 scores/{squadId}：{ byStage: { s03: { value, t }, ... }, t }
-    // 小隊只能讀寫自己那份；工作人員可讀全部並可更正。
+    // ═════════ scores ═════════
     match /scores/{sid} {
       allow read: if isStaff() || isSquadOf(sid);
       allow create, update: if (isStaff() || isSquadOf(sid))
@@ -122,8 +108,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ debuffs：技能卡狀態與倒數（公開）═════════
-    // 文件 id = {squadId}_{card}。開始時間必須是伺服器時間，時長由卡片種類固定。
+    // ═════════ debuffs ═════════
     match /debuffs/{did} {
       allow read: if true;
 
@@ -148,9 +133,7 @@ service cloud.firestore {
         || (resource.data.card == 'zhengcheng' && isSquadOf(resource.data.squadId));
     }
 
-    // ═════════ inventory：小隊持有的卡牌數量（同一張卡可以持有多張）═════════
-    // 文件 id = {squadId}_{card}，內容 { squadId, card, count, t }。
-    // admin / shop 可以增減數量；gate 只能「使用」＝一次減 1；小隊只能讀自己的。
+    // ═════════ inventory ═════════
     match /inventory/{iid} {
       function invShapeOk() {
         let d = request.resource.data;
@@ -170,9 +153,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ cardUses：卡牌使用紀錄，每次使用一筆（工作人員）═════════
-    // { squadId（使用的小隊）, card, target（被掛 Debuff 的小隊，可為空字串）, t, by }
-    // 同一張卡用幾次就有幾筆，不會覆蓋；建立後不能修改，只有 admin 能刪（重置遊戲用）。
+    // ═════════ cardUses ═════════
     match /cardUses/{uid2} {
       allow read: if isStaff();
       allow create: if isStaff()
@@ -186,9 +167,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ danmaku：彈幕（所有人看得到，登入的帳號都能發）═════════
-    // { text, t, by, role, squadId }：role 與 squadId 必須和 users/{uid} 一致，沒人能冒充總召或別的小隊。
-    // 規則擋不了「發太快」，前端有 3 秒冷卻；洗版時 admin 可以清除。
+    // ═════════ danmaku ═════════
     match /danmaku/{mid} {
       allow read: if true;
       allow create: if signedIn()
@@ -203,12 +182,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ wallets：小隊合唱幣與背包（私有）═════════
-    // 小隊只能讀自己那一筆。shop 可改 coins / bagUsed；背包上限 bagCap 只有 admin 能改。
+    // ═════════ wallets ═════════
     match /wallets/{sid} {
       allow read: if isAdmin() || isShop() || isSquadOf(sid);
       allow create: if isAdmin() || (isShop()
-        && request.resource.data.keys().hasOnly(['coins', 'bagUsed', 'bagCap', 't']));
+        && sid in ['s1', 's2', 's3', 's4', 's5', 's6']
+        && request.resource.data.keys().hasOnly(['coins', 'bagUsed', 'bagCap', 't'])
+        && isInt(request.resource.data.coins, 0, 1000000)
+        && request.resource.data.bagUsed == 0
+        && isInt(request.resource.data.bagCap, 1, 30));
       allow update: if isAdmin() || (isShop()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'bagUsed', 't'])
         && isInt(request.resource.data.coins, 0, 1000000)
@@ -216,14 +198,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ═════════ secretCards：「你是我的攻據人」暗牌 ═════════
-    // admin 隨時可讀寫；gate 只有在封盤（結算）期間可讀；其他人包含小隊完全讀不到。
+    // ═════════ secretCards ═════════
     match /secretCards/{sid} {
       allow read: if isAdmin() || (isGate() && sealed());
       allow write: if isAdmin();
     }
 
-    // ═════════ log：戰況動態（與 points 同樣受封盤影響）═════════
+    // ═════════ log ═════════
     match /log/{lid} {
       allow read: if isStaff() || !sealed();
       allow create: if isStaff()
@@ -233,31 +214,31 @@ service cloud.firestore {
         && isText(request.resource.data.text, 80);
       allow update: if isStaff()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['undone']);
-      allow delete: if isAdmin();   // 只有重置整個遊戲時才會刪
+      allow delete: if isAdmin();
     }
 
-    // ═════════ game：全域狀態 ═════════
-    match /game/mode {            // { sealed, tense, t }
+    // ═════════ game ═════════
+    match /game/mode {
       allow read: if true;
       allow write: if isAdmin()
         && request.resource.data.keys().hasOnly(['sealed', 'tense', 't'])
         && request.resource.data.get('sealed', false) is bool
         && request.resource.data.get('tense', false) is bool;
     }
-    match /game/clock {           // { startedAt, durationMs, paused, t }
+    match /game/clock {
       allow read: if true;
       allow write: if isAdmin()
         && request.resource.data.keys().hasOnly(['startedAt', 'durationMs', 'paused', 't'])
         && isInt(request.resource.data.durationMs, 60000, 28800000);
     }
-    match /game/broadcast {       // { text, t }
+    match /game/broadcast {
       allow read: if true;
       allow write: if isAdmin()
         && request.resource.data.keys().hasOnly(['text', 't'])
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 200;
     }
-    match /game/counters {        // { cardsSold, voltOwned, voltTarget, t }
+    match /game/counters {
       allow read: if true;
       allow write: if (isAdmin() || isShop())
         && request.resource.data.keys().hasOnly(['cardsSold', 'voltOwned', 'voltTarget', 't'])
@@ -266,7 +247,7 @@ service cloud.firestore {
         && isInt(request.resource.data.get('voltTarget', 9), 1, 99);
     }
 
-    // 一次性事件旗標（經濟大蕭條、知識大考驗…）：工作人員可建立，建立後只有 admin/shop 能更新進度
+    // ═════════ flags & eventsFired & config ═════════
     match /flags/{fid} {
       allow read: if true;
       allow create: if isStaff()
@@ -277,12 +258,10 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 時間事件提醒是否已按過（70/110 分鐘、最後 15 分鐘）：只有總召
     match /eventsFired/{eid} {
       allow read, write: if isAdmin();
     }
 
-    // 隊名：所有人可看，只有 admin 可改
     match /config/names {
       allow read: if true;
       allow write: if isAdmin()
@@ -291,7 +270,6 @@ service cloud.firestore {
         && isText(request.resource.data.get('b', 'x'), 12);
     }
 
-    // 其餘一律拒絕
     match /{document=**} {
       allow read, write: if false;
     }

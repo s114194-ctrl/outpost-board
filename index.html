@@ -1,54 +1,52 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17181a" media="(prefers-color-scheme: dark)">
 <title>據點佔領戰況板</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
-  <h1>據點佔領戰況板</h1>
-  <div id="authbar" class="authbar"></div>
-  <div id="danmaku" class="danmaku" aria-label="彈幕"><div id="dm-track" class="dm-track"></div></div>
+  <header class="top-head">
+    <h1>據點佔領戰況板</h1>
+    <div id="auth" class="authbar"></div>
+  </header>
+  <div id="hdr"></div>
+  <div id="dm" class="danmaku" aria-label="即時彈幕"></div>
   <form id="dm-form" class="dm-form" autocomplete="off" hidden>
-    <input id="dm-input" type="text" maxlength="40" placeholder="發彈幕（最多 40 字）" aria-label="彈幕內容">
+    <input id="dm-input" type="text" maxlength="40" placeholder="發送彈幕（最多 40 字）" aria-label="彈幕內容">
     <button type="submit">送出</button>
   </form>
-  <div id="hdr"></div>
+  <nav id="tabs" class="tabs" role="tablist" aria-label="功能分頁">
+    <button class="tab" role="tab" data-tab="map" aria-selected="true">領地戰況</button>
+    <button class="tab" role="tab" data-tab="squads" aria-selected="false">小隊關卡</button>
+    <button class="tab" role="tab" data-tab="shop" aria-selected="false" hidden>商店</button>
+    <button class="tab" role="tab" data-tab="admin" aria-selected="false" hidden>總召</button>
+  </nav>
 
-  <div class="tabs" role="tablist">
-    <button class="tab" id="tab-territory" role="tab" aria-selected="true">領地戰況</button>
-    <button class="tab" id="tab-squads" role="tab" aria-selected="false">小隊關卡</button>
-    <button class="tab" id="tab-shop" role="tab" aria-selected="false" hidden>商店</button>
-    <button class="tab" id="tab-admin" role="tab" aria-selected="false" hidden>總召</button>
+  <div id="view-map">
+    <div id="sealed" class="sealed-msg" hidden>結算中…<small>戰況暫時封盤，開獎後公布結果。</small></div>
+    <div id="live">
+      <div class="score">
+        <div class="side r"><div class="n" id="nr">紅隊</div><div class="c" id="cr">0%</div><div class="p" id="pr"></div></div>
+        <div class="side b"><div class="n" id="nb">藍隊</div><div class="c" id="cb">0%</div><div class="p" id="pb"></div></div>
+      </div>
+      <div class="mapbox"><svg id="map" viewBox="0 0 820 560" role="img" aria-label="營區據點地圖"></svg></div>
+      <div class="panel" id="panel"></div>
+      <div id="undo-row" class="undo-row"></div>
+      <h2 class="log-title">戰況動態</h2>
+      <ul class="log compact" id="log"></ul>
+      <div class="note">計分方式：同陣營相鄰據點連線（1→2→3→4→5→6→7→1），連成 3 點以上圍出的面積佔總面積百分比。</div>
+    </div>
   </div>
 
-  <section id="view-territory">
-    <div id="sealed-msg" class="sealed-msg" hidden>結算中…<small>戰況暫時封盤，開獎後會公布結果。</small></div>
-    <div id="territory-body">
-      <div class="sub">點地圖上的據點查看與操作 · 同陣營連起來圍成的面積才算分 · 即時同步</div>
-      <div class="score">
-        <div class="side r"><div class="n"><button class="edit" id="nameR">紅隊</button></div><div class="c" id="cR">0%</div><div class="p" id="pR"></div></div>
-        <div class="side b"><div class="n"><button class="edit" id="nameB">藍隊</button></div><div class="c" id="cB">0%</div><div class="p" id="pB"></div></div>
-      </div>
-      <div class="mapbox"><svg id="map" role="img" aria-label="場地圖"></svg></div>
-      <div class="panel" id="panel"></div>
-      <div id="undoRow" class="undo-row"></div>
-      <h2 class="log-title">戰況動態</h2>
-      <ul id="log" class="log compact"></ul>
-      <div class="note">規則：同陣營相鄰的據點連線；中間若被對方的據點隔開就斷線；連成 3 個點以上才圍出面積。百分比＝有效面積 ÷ 所有據點圍成的總面積。據點的環狀順序是 1→2→3→4→5→6→7→1。</div>
-    </div>
-  </section>
-
-  <section id="view-squads" hidden>
-    <div id="squads" class="stack"></div>
-  </section>
-
-  <section id="view-shop" hidden><div id="shop" class="stack"></div></section>
-  <section id="view-admin" hidden><div id="admin" class="stack"></div></section>
-
-  <div id="status">連線中…</div>
+  <div id="view-squads" hidden></div>
+  <div id="view-shop" hidden></div>
+  <div id="view-admin" hidden></div>
+  <div id="status" role="status" aria-live="polite">連線中…</div>
 </main>
 <script type="module" src="src/main.js"></script>
 </body>

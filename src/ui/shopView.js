@@ -7,7 +7,6 @@ import { applyDelta, COINS_MAX } from "../core/wallet.js";
 
 const STEPS = [1, 5, 10];
 
-/** 增減按鈕。會讓結果超出範圍的按鈕直接停用（例如餘額不夠扣）。 */
 function stepper(label, onChange, check = () => true) {
   const btn = (n, text) => h("button", { disabled: !check(n), title: check(n) ? "" : "超出可調整範圍", onclick: () => onChange(n) }, text);
   return h(
@@ -20,7 +19,7 @@ function stepper(label, onChange, check = () => true) {
 }
 
 /** 商店記帳：合唱幣、背包、技能卡售出、一萬伏特、各隊持有的卡牌。 */
-export function renderShop(root, { state, actions, caps }) {
+export function renderShop(root, { state, actions }) {
   root.replaceChildren();
   const c = state.counters;
 
@@ -53,7 +52,7 @@ export function renderShop(root, { state, actions, caps }) {
               h("div", { class: "w" }, `背包 ${w.bagUsed} / ${w.bagCap}`),
               stepper("背包", (d) => actions.adjustBag(sq.id, d), (d) => applyDelta(w.bagUsed, d, { max: w.bagCap, name: "背包" }).ok),
             ]
-          : h("div", { class: "empty" }, "還沒有這隊的錢包。請總召到「總召」分頁按「初始化資料」。"),
+          : h("div", { class: "empty" }, "尚未建立錢包，請通知總召執行「初始化資料」。"),
         h("h3", {}, "持有卡牌"),
         h(
           "div",
@@ -81,9 +80,9 @@ export function renderShop(root, { state, actions, caps }) {
     h(
       "section",
       { class: "card-block" },
-      h("h2", {}, "一鍵功能"),
+      h("h2", {}, "全場道具"),
       h("div", { class: "btns" }, h("button", { disabled: true }, "錢坤大挪移"), h("button", { disabled: true }, "共產主義")),
-      h("div", { class: "note-line" }, "這兩個功能的結算規則還沒確認，確認後會用一次寫入 6 隊的方式實作。")
+      h("div", { class: "note-line" }, "待規則確認後開放")
     )
   );
 }

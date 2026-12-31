@@ -7,7 +7,6 @@ import { stageName } from "../core/stages.js";
 import { groupByStage, flattenScores } from "../core/board.js";
 import { holdings, usesOf, holdingsText, MAX_HOLD } from "../core/cards.js";
 
-/** 記住哪幾隊的「技能卡與紀錄」是展開的，重畫時才不會自己收起來。 */
 const openTools = new Set();
 let manageOpen = false;
 
@@ -78,7 +77,6 @@ function debuffControls(squad, ctx) {
 let cardSquad = SQUADS[0].id;
 let cardTarget = "";
 
-/** 指定一個小隊，看他持有哪些卡（剩幾張）、用過哪些卡（幾次、逐筆明細）。 */
 function renderCardView(root, ctx) {
   const { state, caps, actions } = ctx;
   const squad = SQUADS.find((s) => s.id === cardSquad) || SQUADS[0];
@@ -168,7 +166,6 @@ function renderCardView(root, ctx) {
   );
 }
 
-/** 工作人員「小隊管理」裡的單隊卡片：換關、Debuff、暗牌。 */
 function manageCard(squad, ctx) {
   const { state, stages, caps, actions } = ctx;
   const cur = state.squads[squad.id]?.stage || 0;
@@ -178,7 +175,7 @@ function manageCard(squad, ctx) {
     h("div", { class: "squad-name" }, `${squad.name}（${state.names[squad.team]}）　${stageName(stages, cur)}`),
     debuffChips(squad, ctx),
     caps.seeSecret && state.secretCards[squad.id]
-      ? h("div", { class: "badge secret" }, "暗牌「你是我的攻據人」：通關後把據點直接算給對方陣營")
+      ? h("div", { class: "badge secret" }, "暗牌「你是我的攻據人」：通關後據點直接算給對方陣營")
       : null,
     caps.moveSquads ? stagePicker(squad, cur, stages, actions) : null,
     caps.applyDebuff ? debuffControls(squad, ctx) : null,
@@ -193,7 +190,6 @@ function manageCard(squad, ctx) {
   return card;
 }
 
-// ───────────── 工作人員：一個大框框 ─────────────
 function renderStaff(root, ctx) {
   const { state, stages } = ctx;
 
@@ -253,8 +249,10 @@ function renderStaff(root, ctx) {
 }
 
 // ───────────── 小隊輔：只看得到自己 ─────────────
+let selectedScoreStage = "";
+
 function renderOwn(root, ctx) {
-  const { state, stages, actions, now } = ctx;
+  const { state, stages, actions } = ctx;
   const sid = state.auth.squadId;
   const squad = SQUADS.find((s) => s.id === sid);
   if (!squad) {
@@ -271,7 +269,7 @@ function renderOwn(root, ctx) {
     h("h2", {}, `${squad.name}（${state.names[squad.team]}）`),
     h("div", { class: "squad-stage" + (cur === 0 ? " idle" : "") }, stageName(stages, cur)),
     cur && stages[cur - 1]?.note ? h("div", { class: "note-line" }, `地點：${stages[cur - 1].note}`) : null,
-    sq.t ? h("div", { class: "prev" }, `最後回報：${clockLabel(sq.t)}`) : h("div", { class: "prev" }, "還沒有回報過位置"),
+    sq.t ? h("div", { class: "prev" }, `最後回報：${clockLabel(sq.t)}`) : h("div", { class: "prev" }, "尚未回報位置"),
     debuffChips(squad, ctx),
     wallet ? h("div", { class: "wallet" }, `合唱幣 ${wallet.coins}　背包 ${wallet.bagUsed} / ${wallet.bagCap}`) : null,
     h("div", { class: "w" }, `我的卡牌：${holdingsText(state.inventory, sid)}`),
@@ -280,24 +278,35 @@ function renderOwn(root, ctx) {
   );
   root.append(card);
 
-  // 回報成績
   const mine = flattenScores(state.scores, stages, [squad]);
   const reportable = stages.filter((s) => s.id);
-  const defaultStage = cur ? stages[cur - 1]?.id : reportable[0]?.id;
+  const activeStage = selectedScoreStage || (cur ? stages[cur - 1]?.id : reportable[0]?.id) || "";
+  const existing = state.scores[sid]?.byStage?.[activeStage];
+
   const form = h(
     "section",
     { class: "card-block" },
     h("h2", {}, "回報成績"),
-    h("div", { class: "note-line" }, "選擇關卡、輸入成績（例如 83.5 秒、勝、12 分），同一關再送出會覆蓋。"),
+    existing
+      ? h("div", { class: "prev warn" }, `此關目前紀錄：${existing.value}（再送出會覆蓋）`)
+      : h("div", { class: "note-line" }, "輸入成績後送出（例如 83.5 秒、勝、12 分）。"),
     h(
       "div",
       { class: "best-form" },
       h(
         "select",
-        { id: "score-stage", dataset: { keep: "1" }, "aria-label": "要回報的關卡" },
-        stages.map((s) => h("option", { value: s.id, selected: s.id === defaultStage }, s.name))
+        {
+          id: "score-stage",
+          dataset: { keep: "1" },
+          "aria-label": "要回報的關卡",
+          onchange: (e) => {
+            selectedScoreStage = e.target.value;
+            actions.redraw();
+          },
+        },
+        stages.map((s) => h("option", { value: s.id, selected: s.id === activeStage }, s.name))
       ),
-      h("input", { id: "score-value", type: "text", maxlength: "30", placeholder: "成績", "aria-label": "成績" }),
+      h("input", { id: "score-value", type: "text", maxlength: "30", placeholder: existing ? `原紀錄：${existing.value}` : "成績", "aria-label": "成績" }),
       h(
         "button",
         {
@@ -312,16 +321,15 @@ function renderOwn(root, ctx) {
     ),
     mine.length
       ? h("ul", { class: "log" }, mine.map((r) => h("li", {}, h("time", {}, clockLabel(r.t)), ` ${r.stageName}：${r.value}`)))
-      : h("div", { class: "empty" }, "你還沒有回報過成績")
+      : null
   );
   root.append(form);
 }
 
-/** 小隊關卡分頁：小隊輔只看自己；工作人員看「誰在哪一關」。 */
 export function renderSquads(root, ctx) {
   root.replaceChildren();
   const role = ctx.state.auth.role;
   if (role === "squad") return renderOwn(root, ctx);
   if (ctx.caps.isStaff) return renderStaff(root, ctx);
-  put(root, h("div", { class: "empty" }, "小隊關卡只有小隊輔與工作人員看得到，請先登入。"));
+  put(root, h("div", { class: "empty" }, "請先登入以查看小隊關卡。"));
 }
